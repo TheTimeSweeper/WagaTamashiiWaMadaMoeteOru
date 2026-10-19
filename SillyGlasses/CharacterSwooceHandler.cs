@@ -1,15 +1,15 @@
-﻿using System;
+﻿using BepInEx;
+using BepInEx.Logging;
+using HG;
+//using R2API.Utils;
+using RoR2;
+using RoR2.ContentManagement;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using BepInEx;
-using BepInEx.Logging;
-
-//using R2API.Utils;
-using RoR2;
 using UnityEngine;
 using UnityEngineInternal;
-using HG;
 
 namespace SillyGlasses
 {
@@ -178,14 +178,13 @@ namespace SillyGlasses
                 return;
             if (itemIndex_ == ItemIndex.None)
                 return;
-
             //keep track of items
             if (!_instantiatedSillyAmounts.ContainsKey(itemIndex_))
             {
                 _instantiatedSillyAmounts.Add(itemIndex_, 0);
             }
 
-            int currentCount = _swoocedCurrentInventory.GetItemCount(itemIndex_);
+            int currentCount = _swoocedCurrentInventory.GetItemCountEffective(itemIndex_);
 
             int sillyItemDisplays = _instantiatedSillyAmounts[itemIndex_];
             int previousTotalItemDisplays = sillyItemDisplays + (currentCount > 0 ? 1 : 0);
@@ -199,11 +198,27 @@ namespace SillyGlasses
 
             //we're removing. destroy all the displays and spawn the right amount 
             //(sadly i'm not rad enough to only destroy what is needed to be destroyed. i did the more silly method)
-            if (difference < 0) 
+            if (difference < 0)
             {
+
                 //find the parent and destroy it
                 if (_instantiatedSillyParents.ContainsKey(itemIndex_) && _instantiatedSillyParents[itemIndex_] != null)
                 {
+
+
+                    //go through all the instantiated displays and undo them the proper way (destroy object and unload asset)
+                    if (_sillyParentedPrefabDisplays.ContainsKey(itemIndex_))
+                    {
+                        for (int i = _sillyParentedPrefabDisplays[itemIndex_].Count - 1; i >= 0; i--)
+                        {
+                            _sillyParentedPrefabDisplays[itemIndex_][i].Undo();
+                        }
+
+                        _sillyParentedPrefabDisplays[itemIndex_].Clear();
+                    }
+
+
+                    //destroy the parent
                     Destroy(_instantiatedSillyParents[itemIndex_].gameObject);
                     _instantiatedSillyParents[itemIndex_] = null;
                     _instantiatedSillyAmounts[itemIndex_] = 0;
@@ -221,25 +236,14 @@ namespace SillyGlasses
                             extraParents.RemoveAt(i);
                         }
                     }
-                    if (!Utils.Cfg_NoMaterialUpdate)
-                    {
-                        if (_sillyParentedPrefabDisplays.ContainsKey(itemIndex_))
-                        {
-                            for (int i = _sillyParentedPrefabDisplays[itemIndex_].Count - 1; i >= 0; i--)
-                            {
-                                _sillyParentedPrefabDisplays[itemIndex_][i].Undo();
-                            }
-
-                            _sillyParentedPrefabDisplays[itemIndex_].Clear();
-                        }
-                    }
 
                     //restart
                     PseudoInstantiateDisplayRuleGroup(characterModel_, displayRuleGroup_, itemIndex_);
                 }
+
                 return;
             }
-            
+
             if (_swoocedChildLocator == null)
             {
                 _swoocedChildLocator = characterModel_.GetComponent<ChildLocator>();                
@@ -255,13 +259,13 @@ namespace SillyGlasses
 
                 if (_cfgMaxItems != -1 && currentCountIterated + 1 >= _cfgMaxItems)
                     return;
-            
 
                 //Utils.Log($"swoocing new prefab {itemIndex_}: {i} of {extraItemDisplays} ");
                 _instantiatedSillyAmounts[itemIndex_]++;
 
                 for (int j = 0; j < displayRuleGroup_.rules.Length; j++)
                 {
+
                     ItemDisplayRule swoocedDisplayRule = displayRuleGroup_.rules[j];
                     if (swoocedDisplayRule.ruleType != ItemDisplayRuleType.ParentedPrefab)
                         continue;
@@ -270,23 +274,29 @@ namespace SillyGlasses
                     if (bodyDisplayParent == null)
                         continue;
 
-                    GameObject iterInstantiatedItem = InstantiateSillyItem(swoocedDisplayRule, _swoocedChildLocator, bodyDisplayParent, currentCountIterated, itemIndex_);
+                    GameObject iterInstantiatedItem = 
+                        InstantiateSillyItem(
+                            displayRule_: swoocedDisplayRule, 
+                            childLocator_: _swoocedChildLocator,
+                            bodyDisplayParent_: bodyDisplayParent,
+                            instanceMult_: currentCountIterated,
+                            itemIndex_: itemIndex_,
+                            prefabReference: out var prefabReference);
+
                     if (iterInstantiatedItem == null)
                         continue;
 
-                    if (!Utils.Cfg_NoMaterialUpdate)
+                    if (!_sillyParentedPrefabDisplays.ContainsKey(itemIndex_))
                     {
-                        if (!_sillyParentedPrefabDisplays.ContainsKey(itemIndex_))
-                        {
-                            _sillyParentedPrefabDisplays[itemIndex_] = new List<CharacterModel.ParentedPrefabDisplay>();
-                        }
-                        _sillyParentedPrefabDisplays[itemIndex_].Add(new CharacterModel.ParentedPrefabDisplay
-                        {
-                            instance = iterInstantiatedItem,
-                            itemDisplay = iterInstantiatedItem.GetComponent<ItemDisplay>(),
-                            itemIndex = itemIndex_,
-                        });
+                        _sillyParentedPrefabDisplays[itemIndex_] = new List<CharacterModel.ParentedPrefabDisplay>();
                     }
+                    _sillyParentedPrefabDisplays[itemIndex_].Add(new CharacterModel.ParentedPrefabDisplay
+                    {
+                        instance = iterInstantiatedItem,
+                        itemDisplay = iterInstantiatedItem.GetComponent<ItemDisplay>(),
+                        itemIndex = itemIndex_,
+                        prefabReference = prefabReference
+                    });
 
                     //parent item to correct parent transform
                     Transform sillyParent = GetSillyParent(itemIndex_, bodyDisplayParent);
@@ -299,12 +309,35 @@ namespace SillyGlasses
             }
         }
 
-        //copied from CharacterModel.ParentedPrefabDisplay.Apply
-        private GameObject InstantiateSillyItem(ItemDisplayRule displayRule_, ChildLocator childLocator_, Transform bodyDisplayParent_, int instanceMult_, ItemIndex itemIndex_)
+        //copied from CharacterModel.ParentedPrefabDisplay.Applys
+        private GameObject InstantiateSillyItem(ItemDisplayRule displayRule_, ChildLocator childLocator_, Transform bodyDisplayParent_, int instanceMult_, ItemIndex itemIndex_, out AssetOrDirectReference<GameObject> prefabReference)
         {
-            GameObject prefab = displayRule_.followerPrefab;
+
+            GameObject prefab = null;
+            prefabReference = null;
+            if (displayRule_.followerPrefabAddress != null && displayRule_.followerPrefabAddress.RuntimeKeyIsValid())
+            { 
+                prefabReference = new AssetOrDirectReference<GameObject>
+                {
+                    unloadType = AsyncReferenceHandleUnloadType.AtWill
+                };
+
+                prefabReference.address = displayRule_.followerPrefabAddress;
+                prefabReference.WaitForCompletion();
+                prefab = prefabReference.Result;
+            }
+            else if (displayRule_.followerPrefab)
+            {
+
+                prefabReference = new AssetOrDirectReference<GameObject>();
+                prefabReference.directRef = displayRule_.followerPrefab;
+                prefab = displayRule_.followerPrefab;
+            }
+
             if (prefab == null)
+            {
                 return null;
+            }
 
             Vector3 displayRuleLocalPosition = displayRule_.localPos;
             Quaternion displayRuleLocalRotation = Quaternion.Euler(displayRule_.localAngles);

@@ -15,7 +15,7 @@ using BepInEx.Logging;
 namespace SillyGlasses
 {
     //[NetworkCompatibility(CompatibilityLevel.NoNeedForSync)]
-    [BepInPlugin("com.TheTimeSweeper.SillyItem", "Silly Items", "1.3.2")]
+    [BepInPlugin("com.TheTimeSweeper.SillyItem", "Silly Items", "1.4.1")]
     public class SillyGlassesPlugin : BaseUnityPlugin
     {
         public delegate void UpdateItemDisplayEvent(CharacterModel self, Inventory inventory);
