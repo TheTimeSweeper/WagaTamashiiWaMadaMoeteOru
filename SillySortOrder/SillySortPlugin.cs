@@ -3,6 +3,7 @@ using BepInEx.Configuration;
 using RoR2;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using UnityEngine;
 using System.Security;
@@ -353,7 +354,8 @@ namespace SillyMod {
                 //Language.GetString((newSurvivorDefs[i].displayNameToken), "en")
                 Log.LogMessage(sortedDefs[i].bodyPrefab.name + " sort position: " + sortedDefs[i].desiredSortPosition);
                 string comma = i == 0 ? "" : ", ";
-                configString += $"{comma}{sortedDefs[i].bodyPrefab.name}:{sortedDefs[i].desiredSortPosition}";
+                //decimal comma would break the entry when it's copied into Custom Order
+                configString += $"{comma}{sortedDefs[i].bodyPrefab.name}:{sortedDefs[i].desiredSortPosition.ToString(CultureInfo.InvariantCulture)}";
             }
 
             if (toConfig) {

@@ -1,6 +1,7 @@
 ﻿using BepInEx;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Security;
 using System.Security.Permissions;
 
@@ -119,7 +120,7 @@ namespace SillyMod {
                     
                     try {
                         string body = entrySet[0].TrimStart().TrimEnd();
-                        CustomOrderSortings[body] = float.Parse(entrySet[1].TrimStart().TrimEnd());
+                        CustomOrderSortings[body] = float.Parse(entrySet[1].TrimStart().TrimEnd(), CultureInfo.InvariantCulture);
                     } catch (Exception e) {
                         ParseErrorLog.Add($"Custom Sort could not find sort position for entry: {entry}\n{e}");
                     }
